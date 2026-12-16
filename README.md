@@ -2,15 +2,15 @@
 
 This repository contains the code for the paper ["Neural Computation Without Slots: Steps Towards Biologically Plausible Memory and Attention in Natural and Artificial Intelligence"](https://arxiv.org/abs/2511.04593) by Shaunak Bhandarkar and James L. McClelland. Building on the Modern Hopfield Network (MHN) framework of Krotov & Hopfield (2021), the project has two core components:
 
-1. Designing a slot-free, sparse yet *distributed* connectionist memory model, in which each memory is represented by a distributed set of memory neurons, and each memory neuron participates in many different memories.
+1. Designing and analyzing a sparse yet *distributed* connectionist memory model, in which each memory is represented by a distributed set of memory neurons, and in which each memory neuron participates in many different memories. Here, "slots" refer to allocating distinct neurons or storage locations for distinct memories; studying sparse, *distributed* memory systems offers a slot-free approach to storing memories that offers certain advantages for retaining memories in a continual learning setting.
 
-2. Designing and training slot-free, connection weight-based instantiations of a "minimal" transformer architecture that avoid actively maintaining arbitrarily long sequences of prior states in order to perform credit assignment.
+2. Designing and training connection weight-based instantiations of a transformer self-attention layer that avoid actively maintaining arbitrarily long sequences of prior states (e.g., keys, queries, values) in order to perform credit assignment. Here, "slots" refers to actively maintaining item representations (keys, queries, values) across the entire context window and using them for credit assignment; our "slot-free", biologically-grounded alternative approach offers ways for updating knowledge of past context inputs based on future outcomes (i.e. performing temporal credit assignment) without explicitly maintaining representations of past context items.
 
-Together, these components are steps towards understanding how *biologically plausible mechanisms* might support the memory and attention computations that have allowed AI systems to capture human-like abilities that no prior models could achieve.
+Together, these components constitute steps towards understanding how *biologically plausible mechanisms* might support the kinds of memory and attention computations that have contributed to the success of modern AI systems. They also open possibilities for exploring novel biologically-inspired variants of existing AI systems (e.g. designing large language models with built-in sparse, distributed memory systems), and it remains to explore what performance and compute efficiency advantages may be realized.
 
 ---
 
-## The Big Picture: Computation Without Slots
+## Our Approach to Studying Memory and Attention
 
 It is common, in both cognitive science and artificial intelligence, to model memory using a separate *slot* for each item: a set of storage elements allocated uniquely to that item, much like an address in a computer's memory. A memory is retrieved by finding the slot that best matches a cue, or by blending the contents of several slots according to how well each one matches. Slots of this kind feature in cognitive models of "episodic memory" and in the "external memory" of many AI systems. They also lie at the heart of the transformer, which keeps a separate key and value for every past input and, in order to learn, sends error signals back through all of these stored states.
 
