@@ -1,391 +1,366 @@
 # Neural Computation Without Slots
-This repository contains the code used to run all simulations and generate all figures for the paper "Neural Computation Without Slots: Steps Towards Biologically Plausible Memory and Attention in Natural and Artificial Intelligence." Inspired by the Modern Hopfield Network (MHN) framework from Krotov & Hopfield (2020), this project consists of 2 core components:
 
-1. Designing a slot-free sparse yet *distributed* connectionist memory model, enabling memories to be represented by a distributed set of memory neurons, with each memory neuron becoming activated across multiple different memories.
+This repository contains the code for the paper ["Neural Computation Without Slots: Steps Towards Biologically Plausible Memory and Attention in Natural and Artificial Intelligence"](https://arxiv.org/abs/2511.04593) by Shaunak Bhandarkar and James L. McClelland. Building on the Modern Hopfield Network (MHN) framework of Krotov & Hopfield (2021), the project has two core components:
 
-2. Designing and training slot-free, connection weight-based instantiations of a "minimal" Transformer architecture in a way that avoids the active maintainence of arbitrararily long temporal sequences of prior states in order to perform credit assignment.
+1. Designing a slot-free, sparse yet *distributed* connectionist memory model, in which each memory is represented by a distributed set of memory neurons, and each memory neuron participates in many different memories.
 
-Ultimately, both of these components constitute steps towards understanding how *biologically plausible mechanisms* can support memory and attention computations that have enabled AI systems to capture human-like abilities that no prior models have been able to achieve.
+2. Designing and training slot-free, connection weight-based instantiations of a "minimal" transformer architecture that avoid actively maintaining arbitrarily long sequences of prior states in order to perform credit assignment.
 
+Together, these components are steps towards understanding how *biologically plausible mechanisms* might support the memory and attention computations that have allowed AI systems to capture human-like abilities that no prior models could achieve.
+
+---
+
+## The Big Picture: Computation Without Slots
+
+It is common, in both cognitive science and artificial intelligence, to model memory using a separate *slot* for each item: a set of storage elements allocated uniquely to that item, much like an address in a computer's memory. A memory is retrieved by finding the slot that best matches a cue, or by blending the contents of several slots according to how well each one matches. Slots of this kind feature in cognitive models of "episodic memory" and in the "external memory" of many AI systems. They also lie at the heart of the transformer, which keeps a separate key and value for every past input and, in order to learn, sends error signals back through all of these stored states.
+
+Long sequences of past states, however, are unlikely to be held this way in the brain. Neural activity is transient, and only a very limited number of distinct items, perhaps four or five unrelated ones, can be maintained in active form at once. Connection weights are another matter: the brain has 4-5 orders of magnitude more connection weights than neurons, and weights persist after activity fades. The question then arises: how might the brain achieve the functional outcomes of slots by storing information in connection weights distributed across populations of neurons?
+
+We take as our starting place the Modern Hopfield Network. In an MHN, each stored pattern lives in the incoming and outgoing connection weights of a single hidden "memory" neuron, and retrieval amounts to activating the neuron (or neurons) whose weights best match the cue. This already moves storage from activity into weights. Yet because each memory is assigned to its own neuron, the MHN is still a slot system, with one neuron standing in for one slot. We extend it in two directions: we first ask how memories might instead be spread across overlapping ensembles of neurons, and then turn to attention.
+
+### Part 1: Memories in sparse, distributed ensembles
+
+Biological memory systems appear to store each memory not in a single neuron but in the connections of a sparse ensemble of neurons, and these ensembles overlap, so that the same neuron takes part in many memories. A slot-based memory, by contrast, assumes that a fresh slot is always available. With finite resources, a new memory must be written over old ones, and in the original (1-winner) MHN, each new memory completely replaces whatever its neuron stored before.
+
+In the *K-winner MHN*, each new pattern recruits a small set of k winning hidden neurons (the k neurons whose incoming weights best match the pattern) rather than a single one. Each hidden neuron connects to only a fraction of the input units, and learning only partially updates the winners' weights instead of overwriting them. Because every memory is spread across many neurons, and every neuron is shared by many memories, older memories should fade gradually rather than vanish all at once.
+
+We present the network with a long stream of patterns, one at a time, as in continual learning, and ask how well it retrieves each pattern as a function of its age, that is, how many patterns ago it was learned. Retrieval is cued either with the full pattern or with only half of its active units (pattern completion). Performance is measured against untrained "pseudo-memories," and we summarize the difference mainly with the sensitivity measure d′. Throughout, the K-winner MHN is compared against an original (1-winner) MHN with the same total number of connection weights, using both unstructured random patterns and patterns with similarity structure.
+
+With random patterns, the K-winner MHN retains older memories better than the parameter-matched MHN, while compromising somewhat on its retrieval of the most recent memories. This is the kind of forgetting one would want in a system that learns continually. When patterns become highly similar to one another, however, the advantage shrinks and can reverse, presumably because similar patterns recruit overlapping sets of neurons and interfere. Because similarity-based overlap may also support generalization, this could be as much of a blessing as a curse.
+
+### Part 2: Attention without slots
+
+A transformer's self-attention compares a current query against stored keys for all earlier items and returns a weighted blend of their values. This means keeping every key and value around as an active vector, and learning then requires backpropagating error through this aggregation over all past states, a form of temporal credit assignment that a brain would be hard-pressed to carry out.
+
+Our approach rests on the fact that a hetero-associative MHN computes the same function as a single self-attention step: a query is compared against stored keys, and the result is a softmax-weighted blend of stored values. We therefore store each context item's key and value in the *fast* connection weights of an MHN, written once as the item arrives, rather than holding them as activity. We also add *item reinstatement* weights, which recover a softmax-weighted blend of the earlier inputs that best match the query. The *slow* weights that produce queries, keys and values (W_Q, W_K and W_V) are then learned using only information available at the current step: the current query, the reinstated item and the stored weights. Nothing is backpropagated through time. This division between fast, item-specific weights and slow, gradually learned weights is consistent with Complementary Learning Systems theory (McClelland, McNaughton & O'Reilly, 1995).
+
+We explore these ideas with the *case sequence task*, a minimal in-context recall task. The model sees a short sequence of letters, each in uppercase or lowercase, followed by a query naming one of those letters, and it must report the case in which that letter appeared. We compare a minimal, slot-based transformer (self-attention only) against several slot-free variants that differ in how they learn the key weights W_K: kept fixed at their random initial values, trained by passing gradients through the MHN, or trained with a simple supervised rule that aligns keys with queries. We also vary how context items are assigned to MHN hidden neurons. Beyond accuracy, we examine whether each model's learned weights capture the structure of the task, for instance whether keys come to encode letter identity regardless of case.
+
+Adding input projections, which help allocate a distinct hidden neuron to each context item, boosts accuracy for every slot-free variant. Notably, with these projections the variant that aligns keys with queries learns more rapidly than the baseline transformer, sharply rising to perfect accuracy within about 1,000 training iterations, and its learning is a staged process: values first learn to encode case, then queries align with keys, and finally uppercase and lowercase keys align with one another. Freezing W_K also yields nearly perfect accuracy with input projections, but at the cost of relevant semantic structure in the keys. Training W_K through the MHN, by contrast, reveals a tension between learning W_K and learning W_Q and W_V, which we leave for future work.
+
+### Implications
+
+For the mind and brain, this work points the way toward understanding how the brain's biological hardware could carry out transformer-like computations without keeping long histories of activity in slots. The encodings of context that language models hold as activation vectors might instead be stored in connection weights distributed across populations of neurons, perhaps in a hippocampus-like structure. Such a structure could support both the current context and longer-term memory. If so, the line between a limited "working memory" and "long-term memory" may be less sharp than is usually assumed.
+
+For AI, the relevant constraint is that language models have large but finite context windows, and beyond them must access some form of external memory; sparse, distributed memories that degrade gracefully might help here. Slot-free attention also suggests ways to learn from context without storing and revisiting every past state.
+
+This research is just a first step along both of these lines, with many limitations and extensions left to explore.
+
+*Note:* some of the analyses in this repository go beyond the first arXiv version of the paper: the category-prototype patterns, the AUC measure, the "full recruitment" transformer variants and the scaled-up 26-letter experiment.
+
+---
+
+## Repository Layout and Setup
+
+```
+sparse_distributed_slotfree_memory/      Part 1: the K-winner MHN (NumPy, CPU only)
+    environment.yml                      conda environment 'slotfree-memory'
+    code_files/
+        kwinnernet.py                    the K-winner MHN model (KWinnerNet)
+        data.py                          random, category-prototype and tree-structured patterns
+        kwinner_mhn_comparison.py        simulations (raw retrieval data, retrieval accuracy) and plotting
+        retrieval_analyses.py            accuracy / d' / raw difference / AUC curves from raw data
+        similarity_structure.py          similarity matrices for the category-prototype patterns
+        unit_tests.py                    unit tests for the above
+        globals.py, utils.py             shared constants and helpers
+
+slotfree_MHN_transformers/               Part 2: MHN-based transformers (PyTorch)
+    environment.yml                      conda environment 'slotfree-mhn-tf'
+    main.py                              command-line entry point for training runs
+    mhn_tf.py                            MHN-based transformer models and training routines
+    baseline_tf.py                       baseline minimal transformer
+    dataset.py                           the case sequence task
+    figure_generation.py                 figures from saved runs
+    utils.py                             losses, gradients and weight visualizations
+    slurm/                               Slurm launchers and per-experiment configs
+```
+
+Each part has its own conda environment:
+
+```bash
+conda env create -f sparse_distributed_slotfree_memory/environment.yml   # -> slotfree-memory
+conda env create -f slotfree_MHN_transformers/environment.yml            # -> slotfree-mhn-tf
+```
+
+Simulation outputs (`*.pkl`, `*.npy`, figures and `results/`) are ignored by git.
+
+---
 
 # A Slot-free, Sparse, Distributed Memory Model: The K-winner Modern Hopfield Network
 
-This repository contains code for the *K-winner Modern Hopfield Network* (K-winner MHN), a distributed associative memory model developed as part of the broader notion of *slot-free neural computation*.  
-
-The K-winner MHN extends the Modern Hopfield Network (MHN) framework by introducing a **k-winner-take-all rule** at the hidden layer, thereby enforcing sparse yet distributed neural representations, akin to real biological neural representations of memories. The K-winner MHN framework also allows for sparse network connnectivity and graded weight updates, altogether affording greater retention of older memories.
-
-The functions provided here enable replication of the key retrieval and sensitivity analyses in the accompanying research manuscript. The main functions documented below can be found in the code file `kwinner_samhn_comparison.py`, and this code relies on the accompanying files `utils.py` and `kwinnernet.py`.
-
----
-
-## Core Experimental Functions
-
-| Function | Description | Used for |
-|-----------|--------------|----------|
-| `get_retrieval_probability_comparison(...)` | Compares retrieval accuracy curves across memory age between two networks (e.g. K-winner vs 1-winner). | Figures 4A, S2 (retrieval accuracy curves) |
-| `run_comparison_test(...)` | Compares discrimination sensitivity \( d' \) and raw difference (R.D.) curves between two networks. | Figures 4B, 5, S1, S2, S3 |
-| `get_match_probabilities(...)` | Internal helper called by the above functions; computes trial-averaged retrieval performance. | (not used directly) |
-| `plot_acc_curves(...)` | Plots retrieval accuracy curves (real vs pseudo patterns). | Figures 4A, S6 |
-| `plot_data(...)` | Plots \( d' \) or R.D. curves across memory age. | Figures 4B, 5, S1–S3 |
-
----
-
-## Dependencies
-
-Ensure the following dependencies are available:
-
-- numpy  
-- matplotlib  
-- scipy  
-- scikit-learn  
-- pickle  
-
+The *K-winner Modern Hopfield Network* (K-winner MHN) extends the MHN framework with a **k-winner-take-all rule** at the hidden layer, enforcing sparse yet distributed representations akin to the ensembles thought to encode memories in the brain. It also allows for sparse network connectivity and graded weight updates, which together can afford greater retention of older memories, at least for patterns that are not too similar to one another. All commands below are run from `sparse_distributed_slotfree_memory/code_files/` with the `slotfree-memory` environment active.
 
 ## Parameter Conventions
 
-Each model configuration (“runset”) is represented as a tuple:
+Each model configuration ("runset") is a tuple, written on the command line as a comma-separated string:
 
-```bash
+```python
 runset = (n_i, n_h, s, f, k, epsilon)
 ```
 
 where:
-- n_i – number of input units
-- n_h – number of hidden units
-- s – input sparsity (active bits per pattern)
-- f – fan-in scaling factor
-- k – number of active (winning) hidden units
-- epsilon – hidden-to-output scaling parameter
+- `n_i`: number of input units
+- `n_h`: number of hidden units
+- `s`: number of active bits per pattern (input sparsity)
+- `f`: fan-in ratio (fraction of input units connected to each hidden unit)
+- `k`: number of active (winning) hidden units
+- `epsilon`: learning rate for the graded weight updates (`epsilon = 1` replaces the winners' weights outright)
 
----
+The original MHN is the special case `f = 1, k = 1, epsilon = 1`. To keep the total number of connection weights equal, we require `n_h * f = n_h_MHN`. Our reference pair is:
 
-## Reproducing Main Figures
-
-Below are template scripts for regenerating the figures from the paper.
-All calls can be executed from within a Python environment after importing this module.
-
-
-### Retrieval Accuracy Across Memory Age
-
-The template code below shows how to generate a plot comparing the retrieval accuracy (across memory ages) for a K-winner MHN and a parameter-matched Original MHN, using 100% / 50% cues. It can be used for both unstructured patterns and hierarchical, tree-generated patterns. This template code can be used to generate Fig. 4A and SI Appendix Fig. S2.
-
-```bash
-from kwinner_samhn_comparison import get_retrieval_probability_comparison, plot_acc_curves
-
-# for conserving total parameter count, we require that n_h * f = n_h_MHN
-runset1 = (n_i, n_h, s, f, k, epsilon)      # K-winner MHN
-runset2 = (n_i, n_h_MHN, s, 1., 1, 1.)      # 1-winner (original) MHN
-
-results = get_retrieval_probability_comparison(
-    runset1, runset2,
-    num_trials=100,
-    num_mems=2_000,
-    cue_level=1.0,          # or 0.5 for partial cues
-    filename='fig_4A_retrieval_accs',
-    save_data=True,
-    data_clustered=False,    # set to True if using structured, hierarchical patterns as input ("tree data")
-    num_flips=None           # if using tree data, specify the bit flips parameter b
-    uniform_baseline=False   # if using tree data, specify whether an additional baseline for *unstructured* patterns should be computed 
-)
-
-plot_acc_curves(
-    data=[(results['model1_out'], results['model1_pseudo_out'], results['model1_unif_pseudo_out']),
-          (results['model2_out'], results['model2_pseudo_out'], results['model2_unif_pseudo_out'])],
-    runsets=(runset1, runset2),
-    max_age=1_000,    # maximum age of memory to show in figure
-    plot_title='Fig 4A Retrieval Accuracy Curves',
-    plot_xlabel='Memory Age',
-    plot_ylabel='Retrieval Accuracy',
-    figsize=(8, 5),
-    uniform_baseline=False,    # show uniform, unstructured pseudo-pattern baseline in case training on structured, hierarchical data
-    legend=False
-)
-
+```python
+kwinner_runset = (1000, 2000, 100, 0.05, 50, 0.3)   # K-winner MHN
+mhn_runset     = (1000,  100, 100, 1.0,   1, 1.0)   # parameter-matched original (1-winner) MHN
 ```
 
+In every simulation, the network first learns 3,000 "burn-in" patterns so that it reaches a steady state; these burn-in patterns leave no detectable trace on retrieval of the patterns that are tested. It then learns 1,000 more patterns, and retrieval is tested on those 1,000 most recent patterns with the weights frozen (see `globals.py`).
 
-### Retrieval Sensitivity (d') Comparison
+## Pattern Types
 
-The template code below shows how to generate a figure comparing the retrieval sensitivity across memory age, as measured by d', for a K-winner MHN and a parameter-matched Original MHN, using 100% / 50% cues. It can be used for both unstructured patterns and hierarchical, tree-generated patterns. This template code can be used to generate Fig. 4B, Fig. 5 and SI Appendix Figs. S2 and S3.
+| `--data_type` | Patterns | Relevant options |
+|---|---|---|
+| `random` | Independent random binary patterns with `s` active bits | none |
+| `correlated` | Patterns grouped into categories: each is a bit-flipped copy of one of `--num_categories` random prototypes | `--num_flips b`, `--flip_mode fixed` (exactly `b` flips) or `prob` (each active bit flips with probability `b/s`), `--pseudo_diff_categs`, `--order_match True` |
+| `tree` | Hierarchically structured patterns generated by a tree-generating Chinese restaurant process | `--num_flips b` |
 
-```bash
-
-from kwinner_samhn_comparison import run_comparison_test, plot_data
-
-# for conserving total parameter count, we require that n_h * f = n_h_MHN
-runset1 = (n_i, n_h, s, f, k, epsilon)      # K-winner MHN
-runset2 = (n_i, n_h_MHN, s, 1., 1, 1.)      # 1-winner (original) MHN
-
-results_dict = run_comparison_test(
-    runset1, runset2,
-    num_mems=2_000,
-    num_samples=10,
-    num_runs_per_sample=20,
-    cue_level=1.0,           # or 0.5 for 50% cues
-    data_clustered=False,    # specify as True if using structured, tree-generated patterns
-    num_flips=None,          # if using tree data, specify bit flips parameter b
-    save_data=True,
-    filename='fig_4B_dprimes'
-)
-
-kwinner_data = results_dict['kwinner_dprimes']
-mhn_data = results_dict['mhn_dprimes']
-
-plot_data(
-    kwinner_data,
-    mhn_data,
-    plot_title='Fig 4B d' Curves',
-    max_age=1_000,
-    plot_xlabel='100% Cues',    # adjust accordingly if plotting for 50% cues
-    plot_ylabel='d\'',
-    plot_rel_advantages=True
-)
-
-```
-
-### Comparison of Raw Difference (R.D.) Curves
-
-The template code below shows how to generate a figure comparing the raw difference (i.e. the difference between retrieval accuracy and baseline pseudo-pattern retrieval accuracy) across memory age, for a K-winner MHN and a parameter-matched Original MHN, using 100% / 50% cues. It can be computed for both unstructured patterns and hierarchical, tree-generated patterns. This template code can be used to generate SI Appendix Fig. S1.
-
-```bash
-
-from kwinner_samhn_comparison import run_comparison_test, plot_data
-
-# for conserving total parameter count, we require that n_h * f = n_h_MHN
-kwinner_runset = (n_i, n_h, s, f, k, epsilon)      # K-winner MHN
-mhn_runset = (n_i, n_h_MHN, s, 1., 1, 1.)      # 1-winner (original) MHN
-
-results_dict = run_comparison_test(
-    kwinner_runset, mhn_runset,
-    num_mems=2_000,
-    num_samples=10,
-    num_runs_per_sample=20,
-    cue_level=1.0,        # or 0.5, if using 50% cues
-    data_clustered=False,    # specify as True if using structured, tree-generated patterns
-    num_flips=None,          # if using tree data, specify bit flips parameter b
-    save_data=True,
-    filename='fig_S1_rawdiffs'
-)
-
-kwinner_data = results_dict['kwinner_rawdiffs']
-mhn_data = results_dict['mhn_rawdiffs']
-
-plot_data(
-    kwinner_data,
-    mhn_data,
-    plot_title='Fig S1 Raw Difference Curves',
-    max_age=1_000,
-    plot_xlabel='100% Cues',      # adjust accordingly if plotting for 50% cues
-    plot_ylabel='Raw Differences',
-    plot_rel_advantages=True,
-    plot_mode='log_y',            # set to 'log_y' if using log scale, else set to None
-    with_regression=True,         # plot regressed exponential decay curves to observed raw difference curves
-    regression_idxs=200,          # specify which memory ages are used for regression (e.g. ages 1-200)
-    mhn_runset=mhn_runset,        # specify the runset used for the MHN (so that the MHN theory/analytical R.D. curve can also be calculated)
-    cue_level=1.0                 # specify cue level used
-)
-
-```
-
-## Reproducibility Notes
-
-All results are averaged over multiple independent trials for statistical robustness. The number of runs (num_trials, num_samples, num_runs_per_sample) can be adjusted to trade off accuracy and compute time. 
-
----
-
-
-# A Slot-free, Connection Weight-based Implementation of the Transformer
-
-This repository contains code for our *MHN-Transformer* models, which constitute biologically plausible variants of a minimal Transformer architecture and form part of the broader notion of *slot-free neural computation*.  
-
-Our MHN-Transformer models utilize the Modern Hopfield Network (MHN) framework by incorporating a *hetero-associative MHN* "memory module" that reproduces the standard transformer self-attention mechanism. We also augment this MHN architecture with "item reinstatement" weights that allows for the reinstatement of best-matching context items when processing a query element. In our paper, we describe several variants of our connection weight-based transformer system that enables the learning of weights that encode representations of past inputs, in order to enhance their utilization for processing inputs at later times. By encoding representations of past inputs within connection weights, rather than actively maintaining them (for arbitrarily long context windows) as activation vectors of keys and values, and by performing credit assignment (i.e. backpropagation of gradient signals) using only current state and weight information (rather than information from explicitly stored slots for keys and values), our models approach the functionality of a minimal "slot-based" Transformer while retaining a greater degree of biological plausiblity. In turn, our models suggest potential mechanisms by which the human mind may be able to perform memory-based in-context learning tasks.
-
-The functions provided here enable replication of the key retrieval and sensitivity analyses in the accompanying research manuscript. The main functions documented below can be found in the code files `mhn_tf.py` (for our MHN-based Transformer models), `baseline_tf.py` (for the baseline minimal Transformer architecture), and `dataset.py` (for implementing a canonical in-context learning task), and this code relies on the accompanying file `utils.py`.
-
----
-
-
-### Core Classes and Functions
-
-#### `SimplifiedTransformerLayer`
-A standard, batch-parallelized implementation of a "minimal" (baseline) Transformer architecture that only consists of the self-attention mechanism.
-- `forward(self, x, attn_type)`
-  Applies the self-attention mechanism on a batch of input sequences, using a particular attention mask (e.g. causal, independent).
-
-#### `OneWinnerMHN`
-A batch-parallelized implementation of the MHN that allows for loading key/value pairs into memory and later performing softmax-based retrieval using a query:
-- `forward(x_c, x_q, context_input)`  
-  Runs the contextual key/value storage and query-based retrieval phases.
-- `__context_forward_step` / `__query_forward_step`  
-  Internal routines implementing storage and recall, respectively.
-- `reinst_context_forward(x_K_reinst)`  
-  Does a forward pass through the MHN using a reinstated key representation.
-
-#### `OneWinnerMHNLayer`
-Wraps the MHN into a Transformer-like layer that:
-- Projects each input token through different layers of weights to obtain embedded key, value, and/or query representations.
-- Loads each set of {input token, key, value} into the MHN during the context window, and subsequently retrieves a softmax-weighted value and reinstated input vector for the query item.
-
-#### Training Pipelines
-- `train_mhn_tf_model_batchmode`  
-  Batch-parallelized training routine for any instantiation of the MHN-Transformer, allowing for various approaches to training the weights \( W_Q, W_K, W_V \). Generally, \( W_Q )\ and \( W_V )\ are trained via a simple backpropagation procedure (but without any backpropagation of information through time), and approaches to training \( W_K )\ vary, as discussed in our paper.
-  Supports multiple modes:
-  - `K_grad_type ∈ {‘version_1’ (training W_K via MHN), ‘supervised’ (training W_K via supervised query-key alignment), ‘Hebbian’ (training W_K via a Hebbian update)}`
-  - `WV_train_mode ∈ {‘via_reinstatement’ (training W_V using reinstated context item; default), ‘via_MHN_output’ (using the MHN output value to train W_V via a delta rule calculation)}`
-
-- `train_mhn_tf_model_batchmode_fixedK`  
-  A modified batch-parallelized training routine to handle the MHN-Transformer variant in which the key weights \( W_K \) are kept frozen (to their values at initialization).
-
-- `train_tf_model_batchmode`
-  Batch-parallelized training routine for the baseline "minimal" Transformer model.
-
-- `run_case_sequence_model_sweep`  
-  Performs multi-trial training runs of any given MHN-Transformer variant (`'tf'` (baseline model), `'mhn_tf_fixed_WK'` (Fixed W_K MHN-Transformer), `'mhn_tf_V1'` (MHN-Transformer with learnable W_K)), collecting accuracy, loss, and covariance statistics for the query, key, and value weights.
-
----
-
-## Dependencies
-
-Ensure the following dependencies are available:
-
-- numpy  
-- matplotlib  
-- torch
-- einops
-- tqdm
-- pickle  
-
----
+Fewer bit flips mean more similar patterns. Each trained pattern is compared against an untrained *pseudo-pattern* (the "pseudo-memories" above) drawn, by default, from the same distribution as the trained patterns. For structured data, `--uniform_baseline` also evaluates a baseline of unstructured random pseudo-patterns. For correlated data, `--pseudo_diff_categs` draws pseudo-patterns from categories other than those of the trained patterns, while `--order_match True` (which requires the default same-category pseudo-patterns, so the two options cannot be combined) also matches their order to the trained patterns.
 
 ## Reproducing Our Results
 
-Below are two sample scripts that document how to train our MHN-Transformer models (as well as the baseline Transformer). The first documents how to train a sample MHN-Transformer on the case sequence task; this kind of routine may be used to generate SI Appendix Figs. S8, S9, S11, and S12. The second example documents how to conduct a systematic multi-trial training sweep for a given model; this routine can be used to generate Fig. 8 of the main text and SI Appendix Fig. S10.
-These scripts can be executed from within a Python environment.
+The analyses run in two stages. The expensive stage simulates both networks many times and saves the raw retrieval results, namely the overlap between each pattern and what the network retrieves from it. The cheap stage turns a saved raw file into curves across memory age, so curves can be recomputed and replotted without rerunning any simulation.
 
-### **Example 1 — Training a Single MHN-Transformer on the Case-Sequence Task**
+### Step 1: Simulate and save raw retrieval data
 
-This example describes how to train a standalone OneWinnerMHNLayer (a MHN-based Transformer block) on the case-sequence prediction task.  
-The task requires the model to infer the case (uppercase/lowercase) of a queried letter within a short sequence.
+```bash
+python kwinner_mhn_comparison.py run --analysis raw \
+    --runset1 1000,2000,100,0.05,50,0.3 \
+    --runset2 1000,100,100,1.0,1,1.0 \
+    --data_type random \
+    --cue_level 1.0 \
+    --num_samples 10 --num_runs_per_sample 20 \
+    --seed 0
+```
+
+Use `--cue_level 0.5` for half cues (pattern completion). For structured patterns, add for example `--data_type correlated --num_flips 30 --uniform_baseline` or `--data_type tree --num_flips 20`. The raw data is saved to `retrieval_data/raw_<settings>.pkl` (change the folder with `--results_dir`). The filename records every setting, so runs never overwrite one another. Each of the `num_samples` samples consists of `num_runs_per_sample` independently initialized networks, each trained on freshly generated patterns. Step 1 prints the path it saved to (`saved raw retrieval data to ...`); pass that path to `--raw_file` in Step 2.
+
+### Step 2: Compute and plot curves across memory age
+
+```bash
+python retrieval_analyses.py \
+    --raw_file retrieval_data/raw_random_kwin1000x2000s100k50f0.05e0.3_mhn1000x100s100k1f1.0e1.0_cue1.0_mems1000_burn3000_samp10_runs20_flipsNone_cats10_om0_ub0_ps1_nlhard_k_seed0.pkl \
+    --metrics accuracy,dprime,rawdiff,auc \
+    --plot
+```
+
+This computes, for each sample and memory age:
+- **accuracy**: the fraction of a pattern's active bits that are correctly retrieved, for trained patterns and for pseudo-patterns;
+- **dprime**: the sensitivity d′ separating trained patterns from pseudo-patterns;
+- **rawdiff**: the raw difference (R.D.) between trained-pattern and pseudo-pattern accuracy;
+- **auc**: the area under the ROC curve separating trained patterns from pseudo-patterns (`dprime_auc` converts it to d′).
+
+The curves are saved to `analysis_results/curves_<raw filename>.pkl`, and with `--plot` the figures are saved to `analysis_plots/`. The d′, R.D. and AUC figures show the mean and standard error across samples, and mark the ages at which one network is reliably better than the other. Add `--uniform` to plot against the uniform pseudo-pattern baseline, and `--max_age` (default 1000) to limit the range of ages shown.
+
+### Other tools
+
+```bash
+python similarity_structure.py --bs 10,30,50 --flip_modes fixed,prob --out_dir similarity_structure
+python unit_tests.py
+```
+
+For the category-prototype patterns, `similarity_structure.py` saves a heatmap of the similarity matrix and a histogram of pairwise similarities for each number of bit flips `b` (under `<out_dir>/<flip_mode>flip/`), plus a `summary.csv` of statistics in `<out_dir>/`. `unit_tests.py` tests the data generators, helpers and the K-winner MHN.
+
+### From Python
+
+The same pipeline can be run interactively:
+
+```python
+import random
+import numpy as np
+from kwinner_mhn_comparison import run_raw_collection
+from retrieval_analyses import compute_curves, mean_and_sem
+
+np.random.seed(0); random.seed(0)    # the command line does this for you with --seed
+
+raw = run_raw_collection(
+    (1000, 2000, 100, 0.05, 50, 0.3),    # K-winner MHN
+    (1000,  100, 100, 1.0,   1, 1.0),    # original (1-winner) MHN
+    num_mems=1000, num_samples=10, num_runs_per_sample=20,
+    cue_level=1.0, data_type='random',
+    seed=0)    # recorded in the filename; the .pkl is saved to retrieval_data/ (save_data=False to skip)
+
+curves = compute_curves(raw, metrics=('accuracy', 'dprime', 'rawdiff', 'auc'))
+kwinner_dprime, kwinner_sem = mean_and_sem(curves['kwinner_dprimes'])    # each of shape (num_mems,)
+mhn_dprime, mhn_sem = mean_and_sem(curves['mhn_dprimes'])
+```
+
+`curves` holds one array of shape `(num_samples, num_mems)` per quantity, with keys such as `kwinner_dprimes`, `mhn_rawdiffs`, `kwinner_aucs`, `kwin_out_accs` and `mhn_pseudo_out_accs`. Memory age 1 is the last entry. To work with a single network directly:
+
+```python
+from kwinnernet import KWinnerNet
+from data import generate_data
+
+patterns = generate_data(4000, 1000, 100)                    # 4,000 random patterns, 100 active bits each
+net = KWinnerNet(1000, 2000, 100 / 1000, 0.05, 50, 0.3)      # n_i, n_h, s/n_i, f, k, epsilon
+net.learn_patterns(patterns)                                 # learn the patterns one at a time
+_, retrieved = net.retrieve_from_partial_cues(patterns[-1000:], 0.5)   # retrieve from 50% cues
+accuracy = (patterns[-1000:] * retrieved).sum(axis=1) / 100  # fraction of active bits recovered
+```
+
+## Core Functions
+
+| Function | File | Description |
+|---|---|---|
+| `KWinnerNet` | `kwinnernet.py` | The K-winner MHN: `learn_patterns`, `retrieve_patterns` and `retrieve_from_partial_cues`. |
+| `generate_specific_dataset(...)` | `data.py` | Burn-in, evaluation and pseudo-patterns for any pattern type. |
+| `run_raw_collection(...)` | `kwinner_mhn_comparison.py` | Simulates both networks and saves raw retrieval overlaps. |
+| `compute_curves(...)` | `retrieval_analyses.py` | Accuracy, d′, raw difference and AUC curves from raw data. |
+| `plot_data(...)` / `plot_acc_curves(...)` | `kwinner_mhn_comparison.py` | Plots d′ / R.D. / AUC curves, and retrieval accuracy curves, across memory age. For raw differences, passing `with_regression=True` together with `mhn_runset=...` and `cue_level=...` fits exponential-decay curves to both networks' curves and overlays the analytical MHN curve; `plot_mode='log_y'` uses a log scale (with regression on a log scale, ages are capped at 350). |
+
+## Reproducibility Notes
+
+All results are averaged over many independent trials for statistical robustness. The number of samples and runs per sample (`--num_samples`, `--num_runs_per_sample`) can be adjusted to trade off precision against compute time. Passing `--seed` makes a run reproducible.
+
+---
+
+# A Slot-free, Connection Weight-based Implementation of the Transformer
+
+Our *MHN-based transformer* models are variants of a minimal transformer architecture built around a *hetero-associative MHN* "memory module" with "item reinstatement" weights. By encoding representations of past inputs in connection weights, rather than actively maintaining them as key and value vectors for arbitrarily long context windows, and by performing credit assignment using only current state and weight information, our models approach the functionality of a minimal "slot-based" transformer while retaining a greater degree of biological plausibility. Our models thus suggest mechanisms by which the human mind might perform memory-based in-context learning.
+
+All commands below are run from `slotfree_MHN_transformers/` with the `slotfree-mhn-tf` environment active.
+
+## Models
+
+`main.py` names each model by how its key weights W_K are learned and how context items are assigned to MHN hidden neurons:
+
+| `--model` | W_K | Context items → hidden neurons |
+|---|---|---|
+| `tf` | baseline minimal transformer (self-attention only, no MHN) | n/a |
+| `fixed_WK_noproj` / `_proj` / `_item` | fixed at its random initialization (the "Fixed W_K-MHN-Transformer") | see suffix |
+| `MHN_WK_noproj` / `_proj` / `_item` | trained by backpropagating through the MHN (the "MHN-Transformer") | see suffix |
+| `QK_noproj` / `_proj` / `_item` | trained by a supervised delta rule that aligns the reinstated item's key with the query (the "QK-MHN-Transformer") | see suffix |
+
+The suffix sets how hidden neurons are recruited during the context window:
+- `noproj`: no input projections;
+- `proj`: fixed *input projections* from the input layer to the MHN hidden layer that help recruit a distinct hidden neuron for each item;
+- `item`: *full recruitment*, where each context item is assigned its own hidden neuron directly, so that no item overwrites another.
+
+In all MHN-based models, W_Q and W_V are trained by gradient descent without any backpropagation through time.
+
+## Reproducing Our Results
+
+### A single training sweep
+
+Each call to `main.py` trains one model configuration for `--ntrials` independent trials on the case sequence task:
+
+```bash
+python main.py --model QK_proj --L 4 --k_dim 32 --tf_dim 8 --lr 1e-3 --K_lr 1e-4 \
+               --num_batches 5000 --batch_size 64 --ntrials 10 --experiment main_L4
+```
+
+Here `--L` is the number of letters, `--C` the context length (default `L`), `--k_dim` the key/query dimension and `--tf_dim` the number of MHN hidden neurons. `--tf_dim` defaults to `2L` for `*_proj` models and to `C` for `*_item` models, is required for `*_noproj` models, and is unused for `tf`. `--K_lr` sets a separate learning rate for W_K (by default it equals `--lr`). Run `python main.py --help` for the full list of options. Results are saved to:
+
+```
+results/<experiment>/<model>/<run>/
+    config.json            all arguments, plus the git commit, host, runtime and final accuracy
+    full_results_*.pkl     accuracy and loss curves, final W_V, query-key and key covariance matrices, summary statistics
+    plots_trial0/          diagnostic plots from the first trial (accuracy, loss, W_V, W_Q^T W_K, key covariance)
+```
+
+The `<run>` folder name encodes every setting that affects the results, so runs never overwrite one another, and an existing run is skipped unless you pass `--overwrite`. Use `--dry_run` to check the arguments and see the output folder without training.
+
+### Full experiments
+
+The exact settings for each experiment live in `slurm/configs/`, one model per line:
+- `main_L4.txt`: all ten models at L = C = 4, each with k_dim = 32 and lr = 1e-3;
+- `scaled_L26.txt`: the baseline and the three full-recruitment models at L = C = 26.
+
+Any line can be run locally as `python main.py <line>`. To run a whole experiment on a Slurm cluster, see the launchers `slurm/submit_main_L4.sh` and `slurm/submit_scaled_L26.sh`. These save to `results_<RUN_TAG>/` (default `results_gaussinit/`), and their environment and `--mail-user` lines in `slurm/run.slurm` need to be adapted to your cluster.
+
+### Figures
+
+```bash
+python figure_generation.py --experiment main_L4
+```
+
+Add `--results_root results_<RUN_TAG>` (by default `results_gaussinit`) for runs launched with the Slurm scripts. This saves to `plots/<experiment>/`:
+- final accuracy and loss across models (`--final`);
+- training curves (`--curves`);
+- mean and standard deviation heatmaps of the learned matrices (`--matrices`);
+- single-trial plots (`--trial0`);
+
+and it prints covariance statistics with one-tailed t-tests (`--stats`). With no flags, all of these are produced.
+
+### From Python
+
+To train a single model interactively (plots are shown at the end of training):
 
 ```python
 import torch
-import matplotlib.pyplot as plt
-from utils import *
-from mhn_tf import OneWinnerMHNLayer, train_mhn_tf_model_batchmodefrom dataset import generate_case_sequences
+from utils import mse_loss, visualize_QKV_matrices
+from mhn_tf import OneWinnerMHNLayer, train_mhn_tf_model_batchmode
 
-# --- Device setup ---
-device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-
-# --- Define model parameters ---
-num_letters = 4
-full_seq_len = 5
-k_dim = 50    # used 10 for the baseline Transformer
-
-model_type = 'mhn_tf'    # if baseline Transformer, use 'tf'
-tf_dim = 10           # number of MHN hidden neurons; irrelevant if using baseline Transformer
-debug_mode = True     # 'debug_mode = True' corresponds to having input projections; irrelevant if using baseline Transformer
-criterion = mse_loss
-num_batches = 5_000
+num_letters, context_len = 4, 4
 batch_size = 64
-lr = 5e-3            # better to use 1e-3 for baseline Transformer
-K_lr = 1e-4          # using separate learning rate for W_K; set to None by default, and irrelevant if using baseline Transformer
-K_grad_type = 'supervised'             # train model by supervised query-key alignment; irrelevant if using baseline Transformer 
-WV_train_mode = 'via_reinstatement'    # use context item reinstatement during the query time step to train W_V; irrelevant if using baseline Transformer
-manual_grad_calc = True    # could set this to 'False' especially for the baseline Transformer, which fully uses automatic differentiation
-input_dim = 3 * num_letters
-output_dim = 2
+input_dim, output_dim = 3 * num_letters, 2           # one-hot lowercase / uppercase / query tokens; 2 cases
 dataset_params = ['case_sequence', num_letters]
 
-# --- Initialize a simple MHN-Transformer model architecture ---
-model = OneWinnerMHNLayer(batch_size, input_dim, k_dim, output_dim, tf_dim,
-                              debug_mode=debug_mode, device=device).to(device)
+# QK-MHN-Transformer with input projections: k_dim = 32, tf_dim = 8 MHN hidden neurons
+model = OneWinnerMHNLayer(batch_size, input_dim, 32, output_dim, 8, debug_mode=True)
 
-# if using baseline "minimal" Transformer, use the following line of code instead:
-# model = SimplifiedTransformerLayer(input_dim, k_dim, 1, output_dim).to(device)
+batch_losses, batch_accs, wv, ul_cov, qk_submat, *_ = train_mhn_tf_model_batchmode(
+    model, context_len + 1, dataset_params, mse_loss,
+    num_batches=5000, batch_size=batch_size, lr=1e-3, K_lr=1e-4,
+    K_grad_type='supervised',            # 'through_MHN' to train W_K through the MHN;
+    freeze_K=False,                      # for a fixed W_K, use K_grad_type='none' and freeze_K=True
+    manual_grad_calc=True, plot_mode=True)
 
-
-# --- Train the model on a small version of the case sequence task, using manually computed gradients (instead of automatic gradients) ---
-Q_losses, K_losses, V_losses, batch_accs, wv, ul_cov, qk_submat = train_mhn_tf_model_batchmode(model, full_seq_len, dataset_params, criterion,
-                             num_batches=num_batches, batch_size=batch_size, lr=lr, K_lr=1e-4,
-                             freeze_K=False, freeze_Q=False, freeze_V=False,
-                             manual_grad_calc=manual_grad_calc, plot_mode=True, full_key_covar=True,
-                             device=device, K_grad_type=K_grad_type, WV_train_mode=WV_train_mode)
-batch_losses = Q_losses
-
-# if using baseline "minimal" Transformer, use the following code instead:
-# model = SimplifiedTransformerLayer(input_dim, k_dim, n_heads=1, output_dim=output_dim)
-
-# batch_losses, batch_accs, wv, ul_cov, qk_submat = train_tf_batchmode(model, full_seq_len, dataset_params, criterion,
-#                    num_batches=num_batches, batch_size=batch_size, lr=lr,
-#                    freeze_K=False, freeze_Q=False, freeze_V=False, manual_grad_calc=manual_grad_calc,
-#                    device=device, plot_mode=False)
-
-# --- Visualize accuracy and loss curves from training ---
-plt.figure()
-plt.plot(accs)
-plt.xlabel('Batch')
-plt.ylabel('Training Accuracy')
-plt.title('Training Accuracy across Batches')
-plt.show()
-
-plt.figure()
-plt.plot(batch_losses)
-plt.xlabel('Batch')
-plt.ylabel('Loss')
-plt.title('Training Loss across Iterations of Training')
-plt.show()
-
-# Visualize the learned query, key, value weights and associated covariance matrices
-_, _ = visualize_QKV_matrices(model, model_type, label='Final Learned Weights', plot_mode=True, W_V_lims=[-0.2, 1.2, 0.2], QK_lims=[-2, 5, 1])
+visualize_QKV_matrices(model, 'mhn_tf', label='QK-MHN-Transformer')
 ```
 
-### Example 2 - Performing a Multi-trial Model Sweep
+`debug_mode=True` turns on input projections, and adding `item_in_mhn=True` gives full recruitment. For the baseline, use `SimplifiedTransformerLayer(input_dim, k_dim, output_dim)` with `train_tf_batchmode` from `baseline_tf.py`, which returns `batch_losses, batch_accs, wv, ul_cov, qk_submat`. `python main.py --demo` runs a similar single-model demo at L = 26, using automatic gradients, and saves its figures to the current directory.
 
-This example describes how to perform multiple training runs of a MHN-Transformer model; here, we specifically focus on the case of training an MHN-Transformer by supervised query-key alignment, though the specific training method can easily be modified. The task is the case sequence task, as before.
+## Core Classes and Functions
 
-```python
-import torch
-import matplotlib.pyplot as plt
-from utils import *
-from mhn_tf import run_case_sequence_model_sweep
-from dataset import generate_case_sequences
+#### `SimplifiedTransformerLayer` (`baseline_tf.py`)
+A batch-parallelized "minimal" (baseline) transformer that consists only of a single-head self-attention mechanism.
 
-# --- Device setup ---
-device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+#### `OneWinnerMHN` (`mhn_tf.py`)
+A batch-parallelized MHN that loads key/value pairs (and context items) into its fast weights during the context window and later performs softmax-based retrieval from a query, returning both a retrieved value and a reinstated context item.
 
-# --- Define sweep parameters ---
-ntrials = 10
-model_type = 'mhn_tf_V1'    # 'tf' if baseline Transformer; 'mhn_tf_fixed_WK' if MHN-Transformer with frozen W_K
-num_letters = 4
-full_seq_len = 5
-k_dim = 50
-tf_dim = 16           # number of MHN hidden neurons; irrelevant if using baseline Transformer
-debug_mode = True     # 'debug_mode = True' corresponds to having input projections; irrelevant if using baseline Transformer
-criterion = mse_loss
-num_batches = 5_000
-batch_size = 64
-lr = 5e-3            # better to use 1e-3 for baseline Transformer
-K_lr = 1e-4          # using separate learning rate for W_K; set to None by default, and irrelevant if using baseline Transformer
-K_grad_type = 'supervised'            # train model by supervised query-key alignment; 'version_1' if training W_K via MHN, 'none' if not training W_K or if using baseline Transformer model
-WV_train_mode = 'via_reinstatement'   # irrelevant if using baseline Transformer model
-final_window = 500        # calculate final accuracy statistics by averaging over the final 'final_window' number of iterations of training
-save_dir = '[INSERT PATH NAME]/'
+#### `OneWinnerMHNLayer` (`mhn_tf.py`)
+Wraps the MHN into a transformer-like layer that:
+- projects each input token through slow weights W_Q, W_K and W_V to obtain query, key and value representations;
+- loads each {input token, key, value} into the MHN during the context window, and then retrieves a softmax-weighted value and a reinstated input item for the query.
 
-# --- Run sweep ---
-results_dict, all_accs, all_losses, covar_stats_dict, mean_covar_stats_dict = run_case_sequence_model_sweep(ntrials, model_type, num_letters, full_seq_len, k_dim, tf_dim,
-                                                                                                            debug_mode, criterion, num_batches, batch_size, lr, manual_grad_calc=True,
-                                                                                                            K_lr=K_lr, K_grad_type=K_grad_type, final_window=final_window, device=device, 
-                                                                                                            save_dir=save_dir, WV_train_mode=WV_train_mode)
+Options include `debug_mode` (input projections), `item_in_mhn` (full recruitment), `softmax_beta` and `input_proj_strength`.
 
-```
+#### Training routines
+- `train_mhn_tf_model_batchmode` (`mhn_tf.py`): trains any MHN-based transformer. W_Q and W_V are trained by gradient descent, with no backpropagation through time. The approach to W_K is set by:
+  - `K_grad_type` ∈ {`'through_MHN'` (backpropagate through the MHN), `'supervised'` (supervised query-key alignment)}, or `K_grad_type='none'` with `freeze_K=True` for a fixed W_K;
+  - `WV_train_mode` ∈ {`'via_reinstatement'` (train W_V on the reinstated context item; default), `'via_MHN_output'` (use the MHN's output value to train W_V via a delta rule)}.
+- `train_tf_batchmode` (`baseline_tf.py`): trains the baseline minimal transformer.
+- `run_case_sequence_model_sweep` (`mhn_tf.py`): runs multiple trials of one model type (`'tf'`, `'mhn_tf_fixed_WK'` or `'mhn_tf'`), collecting accuracy, loss and weight covariance statistics. `main.py` calls this function.
 
+Both training routines support manually computed gradients (`manual_grad_calc=True`), which we validated against PyTorch's automatic gradients.
+
+---
 
 ## Citation
 
-If you use or adapt this code, please cite the associated manuscript:
+If you use or adapt this code, please cite:
 
-[TO-DO: ADD CITATION UPON PUTTING UP PREPRINT ON ARXIV / SUBMITTING TO A JOURNAL]
+```bibtex
+@misc{bhandarkar2025neural,
+  title         = {Neural Computation Without Slots: Steps Towards Biologically Plausible Memory and Attention in Natural and Artificial Intelligence},
+  author        = {Bhandarkar, Shaunak and McClelland, James L.},
+  year          = {2025},
+  eprint        = {2511.04593},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.NE}
+}
+```
 
+An earlier version of the K-winner MHN appeared as an extended abstract at the 2023 Conference on Cognitive Computational Neuroscience: "Sequential Learning and Retrieval in a Sparse Distributed Memory: The K-winner Modern Hopfield Network."
 
 ## Contact
 
@@ -394,4 +369,3 @@ For questions about code usage or reproducing results, please contact:
 Shaunak Bhandarkar -- shaunak@princeton.edu
 
 Dr. James L. McClelland -- jlmcc@stanford.edu
-
